@@ -14,7 +14,7 @@
 .doc p{margin:4px 0}
 .doc .kp{display:flex;gap:8px;margin:7px 0}
 .doc .kp div{flex:1;border:1px solid #aab5b0;border-radius:7px;padding:4px 8px;text-align:center}
-.doc .kp span{display:block;font-size:9.5px;color:var(--mut)}
+.doc .kp div>span{display:block;font-size:9.5px;color:var(--mut)}
 .doc .kp b{font-size:15px;line-height:1.5}
 .doc .kp .hl{background:var(--hl);border-color:var(--gold)}
 .doc h2{font-size:12px;margin:9px 0 4px;color:var(--ink);break-after:avoid}
