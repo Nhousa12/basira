@@ -4,17 +4,17 @@
 (function(){
 'use strict';
 var CLIENT_ID='269785427820-j3qme3vt83orqsl9713djustimu4d5um.apps.googleusercontent.com'; /* معرّف OAuth من نوع Web application. ليس سرًا. */
-var PRE='basira13-',MAIN=PRE+'index.html';
+var PRE='basira13-';
 var SCOPE='https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/gmail.send';
 var DRV='https://www.googleapis.com/drive/v3/files',UPL='https://www.googleapis.com/upload/drive/v3/files',SHT='https://sheets.googleapis.com/v4/spreadsheets/',CAL='https://www.googleapis.com/calendar/v3/calendars/',GML='https://gmail.googleapis.com/gmail/v1/users/me/messages/send';
-var F=window.fetch.bind(window),here=location.origin+location.pathname,tok=null;
+var F=window.fetch.bind(window),here=location.origin+location.pathname,tok=null,app='';
 var ss={get:function(k){try{return sessionStorage.getItem(k);}catch(e){return null;}},set:function(k,v){try{sessionStorage.setItem(k,v);}catch(e){}},del:function(k){try{sessionStorage.removeItem(k);}catch(e){}}};
 
-function login(){var a=new Uint8Array(16);crypto.getRandomValues(a);var st=Array.prototype.map.call(a,function(x){return ('0'+x.toString(16)).slice(-2);}).join('');ss.set('b_st',st);
+function login(){var a=new Uint8Array(16);crypto.getRandomValues(a);var st=Array.prototype.map.call(a,function(x){return ('0'+x.toString(16)).slice(-2);}).join('');ss.set('b_st',st);ss.set('b_app',app);
  location.assign('https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({client_id:CLIENT_ID,redirect_uri:here,response_type:'token',scope:SCOPE,state:st,include_granted_scopes:'false'}));}
 /* يقرأ رد Google من الرابط ثم يمسحه فورًا. يرجع نص خطأ أو فراغًا. */
 function takeReply(){if(!/[#&](access_token|error)=/.test(location.hash))return '';
- var q=new URLSearchParams(location.hash.slice(1)),want=ss.get('b_st');history.replaceState(null,'',here);ss.del('b_st');
+ var q=new URLSearchParams(location.hash.slice(1)),want=ss.get('b_st');app=ss.get('b_app')==='jadwa'?'jadwa':'';history.replaceState(null,'',here+(app?'?app='+app:''));ss.del('b_st');
  if(!want||q.get('state')!==want)return 'تعذّر التحقق من الدخول. حاول مرة أخرى.';
  if(q.get('error'))return 'لم يكتمل الدخول.';
  var got=(q.get('scope')||'').split(' ');if(SCOPE.split(' ').some(function(s){return got.indexOf(s)<0;}))return 'لم تُمنح كل الصلاحيات المطلوبة. ادخل مرة أخرى وحدّدها كلها.';
@@ -67,17 +67,50 @@ var downloads={save:function(o){var b=o.data instanceof Blob?o.data:new Blob([o.
  if(f&&navigator.standalone&&navigator.canShare&&navigator.canShare({files:[f]}))return navigator.share({files:[f]}).catch(function(e){throw fail(e&&e.name==='AbortError'?'declined':'upstream_error');});
  var u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download=o.filename;document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(u);},60000);return Promise.resolve();}};
 
+/* القفل: رقم سري يختاره صاحب الحساب أول مرة. تُحفظ بصمته المملّحة في ملف خاص بـDrive، ولا يُحفظ الرقم نفسه ولا بصمته هنا. */
+var PIN=PRE+'pin.json',pin=null,locked=false,away=0,IDLE=5*60000;
+var ls={get:function(k){try{return +localStorage.getItem(k)||0;}catch(e){return 0;}},set:function(k,v){try{localStorage.setItem(k,v);}catch(e){}}};
+function digits(v){return String(v).replace(/[٠-٩]/g,function(c){return c.charCodeAt(0)-1632;}).replace(/\D/g,'');}
+function derive(p,salt,n){return crypto.subtle.importKey('raw',utf(p),'PBKDF2',false,['deriveBits']).then(function(k){return crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:Uint8Array.from(atob(salt),function(c){return c.charCodeAt(0);}),iterations:n},k,256);}).then(function(b){return b64(new Uint8Array(b));});}
+function loadPin(){return driveFile(PIN).then(function(r){return r.json();}).then(function(o){if(!o||!o.salt||!o.hash||!(o.n>=1e5))throw fail('bad_pin');pin=o;},function(e){if(e.code==='missing')pin=null;else throw e;});}
+function savePin(p){var a=new Uint8Array(16);crypto.getRandomValues(a);var o={salt:b64(a),n:310000};
+ return derive(p,o.salt,o.n).then(function(h){o.hash=h;return T['Google Drive/create_file']({title:PIN,contentMimeType:'application/json',base64Content:b64(utf(JSON.stringify(o)))});}).then(function(){pin=o;});}
+function lock(){if(locked)return Promise.resolve();locked=true;
+ return new Promise(function(done){
+  var d=document.createElement('dialog'),setup=!pin,first='';d.id='b_lock';d.dir='rtl';
+  d.style.cssText='position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;margin:0;border:0;padding:24px;box-sizing:border-box;background:#0a2a1c;color:#e8d29b;font:18px/1.7 "Noto Naskh Arabic","Geeza Pro",Tahoma,serif;text-align:center';
+  d.innerHTML='<form style="max-width:320px;margin:18vh auto 0"><h1 style="font-size:24px;margin:0 0 6px;color:inherit"></h1><label for="b_pin" style="display:block"></label><input id="b_pin" type="password" inputmode="numeric" autocomplete="off" maxlength="6" style="display:block;width:100%;box-sizing:border-box;min-height:54px;margin:12px 0;border:1px solid #e8d29b;border-radius:14px;background:#fff;color:#0a2a1c;font-size:26px;letter-spacing:.3em;text-align:center;direction:ltr"><button style="width:100%;min-height:50px;border:0;border-radius:14px;background:#e8d29b;color:#0a2a1c;font:inherit;font-weight:700"></button><p role="alert" style="min-height:1.7em;margin:12px 0"></p></form>';
+  var f=d.querySelector('form'),h=d.querySelector('h1'),l=d.querySelector('label'),i=d.querySelector('input'),b=d.querySelector('button'),m=d.querySelector('p');
+  function ui(){h.textContent=setup?(first?'أعد كتابة الرقم':'اختر رقمك السري'):'الرقم السري';l.textContent=setup?'ستة أرقام تطلبها بصيرة كل مرة':'اكتب ستة أرقام';b.textContent=setup?(first?'حفظ':'التالي'):'فتح';i.value='';try{i.focus();}catch(e){}}
+  function wait(){var t=ls.get('b_until')-Date.now();return t>0?'محاولات كثيرة. انتظر '+Math.ceil(t/60000)+' د ثم حاول.':'';}
+  function open(){d.close();d.remove();locked=false;away=0;done();}
+  d.addEventListener('cancel',function(e){e.preventDefault();});d.addEventListener('close',function(){if(locked&&d.isConnected)d.showModal();});
+  f.onsubmit=function(e){e.preventDefault();if(b.disabled)return;var p=digits(i.value);m.textContent=wait();if(m.textContent)return;
+   if(p.length!==6){m.textContent='الرقم ستة أرقام.';return;}
+   if(setup){if(!first){if(/^(\d)\1+$/.test(p)||'0123456789'.indexOf(p)>=0||'9876543210'.indexOf(p)>=0){m.textContent='اختر رقمًا أصعب من هذا.';i.value='';return;}first=p;ui();return;}
+    if(p!==first){first='';ui();m.textContent='الرقمان غير متطابقين. ابدأ من جديد.';return;}
+    b.disabled=true;savePin(p).then(open,function(e){b.disabled=false;m.textContent=e.code==='needs_reauth'?'انتهت الجلسة. أغلق الصفحة وادخل من جديد.':'لم يُحفظ الرقم. حاول مرة أخرى.';});return;}
+   b.disabled=true;derive(p,pin.salt,pin.n).then(function(x){b.disabled=false;
+    if(x===pin.hash){ls.set('b_bad',0);open();return;}
+    var n=ls.get('b_bad')+1;i.value='';if(n>=5){ls.set('b_bad',0);ls.set('b_until',Date.now()+IDLE);m.textContent=wait();}else{ls.set('b_bad',n);m.textContent='الرقم غير صحيح. بقي '+(5-n)+' من المحاولات.';}
+   },function(){b.disabled=false;m.textContent='تعذّر التحقق. حاول مرة أخرى.';});};
+  (document.body||document.documentElement).appendChild(d);d.showModal();ui();m.textContent=wait();
+ });}
+/* يُقفل من جديد إذا غاب التطبيق عن الشاشة خمس دقائق، دون إعادة تحميل حتى لا يضيع ما كُتب */
+function guard(){document.addEventListener('visibilitychange',function(){if(document.hidden){if(!away)away=Date.now();}else{if(away&&Date.now()-away>=IDLE)lock();else away=0;}});}
+
 function boot(){
  window.claude={use:function(k){return k==='mcp'?Promise.resolve(mcp):k==='downloads'?Promise.resolve(downloads):Promise.reject(fail('capability_disabled'));}};
  window.fetch=function(u,o){var m=typeof u==='string'&&u.match(/^(?:\.\/)?data\/([\w.\/-]+)$/);if(!m)return F(u,o);return driveFile(PRE+m[1].split('/').pop()).catch(function(e){if(e.code==='missing')return new Response('',{status:404});throw e;});};
- return driveFile(MAIN).then(function(r){return r.text();}).then(function(h){document.open();document.write(h);document.close();});}
+ return loadPin().then(lock).then(function(){return driveFile(PRE+(app||'index')+'.html');}).then(function(r){return r.text();}).then(function(h){document.open();document.write(h);document.close();guard();});}
 
 var msg=document.getElementById('msg'),go=document.getElementById('go');
 function show(t,b){msg.textContent=t;go.hidden=!b;go.onclick=login;}
+app=new URLSearchParams(location.search).get('app')==='jadwa'?'jadwa':'';if(app)document.querySelector('h1').textContent=document.title='جدوى أرض';
 var er=takeReply();
 if(!CLIENT_ID){show('النقل قيد التجهيز. افتح بصيرة من مكانها الحالي.',false);return;}
 if(er){show(er,true);return;}
 tok=readTok();
 if(!tok){show('ادخل بحسابك لتُقرأ بياناتك من Drive مباشرة.',true);return;}
-boot().catch(function(e){show(e.code==='missing'?'لم أجد ملف بصيرة في Drive هذا الحساب.':e.code==='needs_reauth'?'انتهت الجلسة. ادخل مرة أخرى.':'تعذّر الاتصال بـGoogle. حاول بعد قليل.',true);});
+boot().catch(function(e){show(e.code==='missing'?'لم أجد ملف التطبيق في Drive هذا الحساب.':e.code==='needs_reauth'?'انتهت الجلسة. ادخل مرة أخرى.':'تعذّر الاتصال بـGoogle. حاول بعد قليل.',true);});
 })();
