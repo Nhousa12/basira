@@ -46,7 +46,7 @@ const pc=n=>(n<0?'\u2212':'')+Math.abs(n).toFixed(1)+'%',ar=n=>n.toLocaleString(
 $('flds').innerHTML=J.FIELDS.map(([t,f],i)=>`<details class="c"${i<2?' open':''}><summary>${t}</summary>${f.map(([k,l])=>`<label class="f" for="f_${k}"><span>${l}</span><input id="f_${k}" data-k="${k}" inputmode="decimal"></label>`).join('')}</details>`).join('');
 function fill(){$('nm').value=cur.nm||'';$('kind').value=cur.kind||0;document.querySelectorAll('[data-k]').forEach(e=>{const k=e.dataset.k;e.value=cur[k]??(J.DEF[k]||'')});draw()}
 function costs(r){return [['سعر الأرض',r.lp],['سعي الشراء مع ضريبته',r.com+r.comV],['ضريبة التصرفات العقارية',r.tax],[r.shell?'التشطيب':'البناء',r.bld],['الحفر والردم',r.exc],['التصميم والإشراف',r.ds],['تأمين العيوب الخفية',r.ins],['الرخصة والعدادات',r.ut],['الاحتياطي',r.ct]].filter(x=>x[1])}
-function verdict(r){return r.ret>=r.tg?['ok','تحقق الهدف']:['no',r.profit>0?'دون الهدف':'خاسرة']}
+function verdict(r){return r.ret>=r.tg?['ok','مجدية']:['no',r.profit>0?'دون الهدف':'خاسرة']}
 function draw(){const r=J.calc(cur),row=(a,b,t)=>`<div class="r${t?' t':''}"><span>${a}</span><span>${b}</span></div>`;$('pdf').disabled=$('save').disabled=!r.ok;
  if(!r.ok){$('vtop').textContent='';$('out').innerHTML='<div class="st"><p id="v">أدخل المساحة وسعر الأرض</p>تظهر النتيجة فورًا. بقية القيم افتراضية، وتقدر تعدلها.</div>';return}
  const v=verdict(r);$('vtop').textContent='العائد '+pc(r.ret);
