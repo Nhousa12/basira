@@ -75,15 +75,18 @@ function derive(p,salt,n){return crypto.subtle.importKey('raw',utf(p),'PBKDF2',f
 function loadPin(){return driveFile(PIN).then(function(r){return r.json();}).then(function(o){if(!o||!o.salt||!o.hash||!(o.n>=1e5))throw fail('bad_pin');pin=o;},function(e){if(e.code==='missing')pin=null;else throw e;});}
 function savePin(p){var a=new Uint8Array(16);crypto.getRandomValues(a);var o={salt:b64(a),n:310000};
  return derive(p,o.salt,o.n).then(function(h){o.hash=h;return T['Google Drive/create_file']({title:PIN,contentMimeType:'application/json',base64Content:b64(utf(JSON.stringify(o)))});}).then(function(){pin=o;});}
-function lock(){if(locked)return Promise.resolve();locked=true;
+/* الجهاز الذي كُتب فيه الرقم صحيحًا يُحفظ، فلا يُسأل مرة أخرى. العلامة هي ملح الرقم الحالي وليست الرقم، فتغيير الرقم يلغي حفظ كل الأجهزة */
+function known(){try{return !!pin&&localStorage.getItem('b_dev')===pin.salt;}catch(e){return false;}}
+function remember(){try{localStorage.setItem('b_dev',pin.salt);}catch(e){}}
+function lock(){if(locked)return Promise.resolve();if(known()){away=0;return Promise.resolve();}locked=true;
  return new Promise(function(done){
   var d=document.createElement('dialog'),setup=!pin,first='';d.id='b_lock';d.dir='rtl';
   d.style.cssText='position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;margin:0;border:0;padding:24px;box-sizing:border-box;background:#0a2a1c;color:#e8d29b;font:18px/1.7 "Noto Naskh Arabic","Geeza Pro",Tahoma,serif;text-align:center';
   d.innerHTML='<form style="max-width:320px;margin:18vh auto 0"><h1 style="font-size:24px;margin:0 0 6px;color:inherit"></h1><label for="b_pin" style="display:block"></label><input id="b_pin" type="password" inputmode="numeric" autocomplete="off" maxlength="6" style="display:block;width:100%;box-sizing:border-box;min-height:54px;margin:12px 0;border:1px solid #e8d29b;border-radius:14px;background:#fff;color:#0a2a1c;font-size:26px;letter-spacing:.3em;text-align:center;direction:ltr"><button style="width:100%;min-height:50px;border:0;border-radius:14px;background:#e8d29b;color:#0a2a1c;font:inherit;font-weight:700"></button><p role="alert" style="min-height:1.7em;margin:12px 0"></p></form>';
   var f=d.querySelector('form'),h=d.querySelector('h1'),l=d.querySelector('label'),i=d.querySelector('input'),b=d.querySelector('button'),m=d.querySelector('p');
-  function ui(){h.textContent=setup?(first?'أعد كتابة الرقم':'اختر رقمك السري'):'الرقم السري';l.textContent=setup?'ستة أرقام تطلبها بصيرة كل مرة':'اكتب ستة أرقام';b.textContent=setup?(first?'حفظ':'التالي'):'فتح';i.value='';try{i.focus();}catch(e){}}
+  function ui(){h.textContent=setup?(first?'أعد كتابة الرقم':'اختر رقمك السري'):'الرقم السري';l.textContent=setup?'ستة أرقام تكتبها مرة واحدة في كل جهاز':'اكتب ستة أرقام';b.textContent=setup?(first?'حفظ':'التالي'):'فتح';i.value='';try{i.focus();}catch(e){}}
   function wait(){var t=ls.get('b_until')-Date.now();return t>0?'محاولات كثيرة. انتظر '+Math.ceil(t/60000)+' د ثم حاول.':'';}
-  function open(){d.close();d.remove();locked=false;away=0;done();}
+  function open(){remember();d.close();d.remove();locked=false;away=0;done();}
   d.addEventListener('cancel',function(e){e.preventDefault();});d.addEventListener('close',function(){if(locked&&d.isConnected)d.showModal();});
   f.onsubmit=function(e){e.preventDefault();if(b.disabled)return;var p=digits(i.value);m.textContent=wait();if(m.textContent)return;
    if(p.length!==6){m.textContent='الرقم ستة أرقام.';return;}
@@ -96,13 +99,13 @@ function lock(){if(locked)return Promise.resolve();locked=true;
    },function(){b.disabled=false;m.textContent='تعذّر التحقق. حاول مرة أخرى.';});};
   (document.body||document.documentElement).appendChild(d);d.showModal();ui();m.textContent=wait();
  });}
-/* يُقفل من جديد إذا غاب التطبيق عن الشاشة خمس دقائق، دون إعادة تحميل حتى لا يضيع ما كُتب */
+/* في جهاز غير محفوظ يُقفل من جديد إذا غاب التطبيق عن الشاشة خمس دقائق، دون إعادة تحميل حتى لا يضيع ما كُتب */
 function guard(){document.addEventListener('visibilitychange',function(){if(document.hidden){if(!away)away=Date.now();}else{if(away&&Date.now()-away>=IDLE)lock();else away=0;}});}
 
 function boot(){
  window.claude={use:function(k){return k==='mcp'?Promise.resolve(mcp):k==='downloads'?Promise.resolve(downloads):Promise.reject(fail('capability_disabled'));}};
  window.fetch=function(u,o){var m=typeof u==='string'&&u.match(/^(?:\.\/)?data\/([\w.\/-]+)$/);if(!m)return F(u,o);return driveFile(PRE+m[1].split('/').pop()).catch(function(e){if(e.code==='missing')return new Response('',{status:404});throw e;});};
- return loadPin().then(lock).then(function(){return driveFile(PRE+(app||'index')+'.html');}).then(function(r){return r.text();}).then(function(h){document.open();document.write(h);document.close();guard();});}
+ return loadPin().then(lock).then(function(){return driveFile(PRE+(app||'index')+'.html');}).then(function(r){return r.text();}).then(function(h){return document.readyState==='complete'?h:new Promise(function(ok){addEventListener('load',function(){setTimeout(function(){ok(h);},0);});});}).then(function(h){document.open();document.write(h);document.close();guard();});}
 
 var msg=document.getElementById('msg'),go=document.getElementById('go');
 function show(t,b){msg.textContent=t;go.hidden=!b;go.onclick=login;}
