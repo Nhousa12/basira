@@ -1,0 +1,83 @@
+/* مدخل بصيرة خارج Claude.
+   هذا المستودع عام، فلا توضع فيه أي بيانات. الصفحة وبياناتها تُقرأ من Drive صاحب الحساب بعد دخوله،
+   والاتصال مباشر بين المتصفح وGoogle دون خادم وسيط. */
+(function(){
+'use strict';
+var CLIENT_ID=''; /* معرّف OAuth من نوع Web application. ليس سرًا. */
+var PRE='basira13-',MAIN=PRE+'index.html';
+var SCOPE='https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/gmail.send';
+var DRV='https://www.googleapis.com/drive/v3/files',UPL='https://www.googleapis.com/upload/drive/v3/files',SHT='https://sheets.googleapis.com/v4/spreadsheets/',CAL='https://www.googleapis.com/calendar/v3/calendars/',GML='https://gmail.googleapis.com/gmail/v1/users/me/messages/send';
+var F=window.fetch.bind(window),here=location.origin+location.pathname,tok=null;
+var ss={get:function(k){try{return sessionStorage.getItem(k);}catch(e){return null;}},set:function(k,v){try{sessionStorage.setItem(k,v);}catch(e){}},del:function(k){try{sessionStorage.removeItem(k);}catch(e){}}};
+
+function login(){var a=new Uint8Array(16);crypto.getRandomValues(a);var st=Array.prototype.map.call(a,function(x){return ('0'+x.toString(16)).slice(-2);}).join('');ss.set('b_st',st);
+ location.assign('https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({client_id:CLIENT_ID,redirect_uri:here,response_type:'token',scope:SCOPE,state:st,include_granted_scopes:'false'}));}
+/* يقرأ رد Google من الرابط ثم يمسحه فورًا. يرجع نص خطأ أو فراغًا. */
+function takeReply(){if(!/[#&](access_token|error)=/.test(location.hash))return '';
+ var q=new URLSearchParams(location.hash.slice(1)),want=ss.get('b_st');history.replaceState(null,'',here);ss.del('b_st');
+ if(!want||q.get('state')!==want)return 'تعذّر التحقق من الدخول. حاول مرة أخرى.';
+ if(q.get('error'))return 'لم يكتمل الدخول.';
+ var got=(q.get('scope')||'').split(' ');if(SCOPE.split(' ').some(function(s){return got.indexOf(s)<0;}))return 'لم تُمنح كل الصلاحيات المطلوبة. ادخل مرة أخرى وحدّدها كلها.';
+ ss.set('b_tk',JSON.stringify({t:q.get('access_token'),x:Date.now()+(+q.get('expires_in')-60)*1000}));return '';}
+function readTok(){try{var o=JSON.parse(ss.get('b_tk'));return o&&o.x>Date.now()?o:null;}catch(e){return null;}}
+function fail(code,msg){var e=new Error(msg||code);e.code=code;return e;}
+function expired(){tok=null;ss.del('b_tk');if(document.getElementById('b_re')||!document.body)return;var b=document.createElement('button');b.id='b_re';b.textContent='انتهت الجلسة. اضغط لتجديد الدخول';b.style.cssText='position:fixed;inset-inline:12px;bottom:14px;z-index:99999;min-height:52px;border:0;border-radius:14px;background:#b8962e;color:#fff;font:700 17px/1.4 inherit';b.onclick=login;document.body.appendChild(b);}
+function api(url,o){o=o||{};if(!tok||tok.x<=Date.now()){expired();return Promise.reject(fail('needs_reauth'));}
+ o.headers=Object.assign({},o.headers,{Authorization:'Bearer '+tok.t});
+ return F(url,o).then(function(r){if(r.ok)return r;if(r.status===401){expired();throw fail('needs_reauth');}
+  if(r.status===429)throw fail('rate_limited');if(r.status>=500)throw fail('upstream_error');throw fail('tool_error','HTTP '+r.status);},function(){throw fail('server_unavailable');});}
+function js(url,o){return api(url,o).then(function(r){return r.json();});}
+function send(url,m,b){return js(url,{method:m,headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});}
+
+/* الملفات الخاصة: الأحدث بالاسم المطلوب، ومملوكة لصاحب الحساب فقط */
+function driveFile(name){return js(DRV+'?'+new URLSearchParams({q:"name = '"+name.replace(/['\\]/g,'\\$&')+"' and 'me' in owners and trashed = false",orderBy:'modifiedTime desc',pageSize:'1',fields:'files(id)'})).then(function(r){var f=r.files&&r.files[0];if(!f)throw fail('missing');return api(DRV+'/'+f.id+'?alt=media');});}
+
+function b64(u8){var s='';for(var i=0;i<u8.length;i+=8192)s+=String.fromCharCode.apply(null,u8.subarray(i,i+8192));return btoa(s);}
+function utf(s){return new TextEncoder().encode(String(s));}
+function hdr(s){s=String(s).replace(/[\r\n]+/g,' ');return /^[\x20-\x7e]*$/.test(s)?s:'=?UTF-8?B?'+b64(utf(s))+'?=';}
+function lines(s){return s.replace(/.{76}/g,'$&\r\n');}
+function at(t){return {dateTime:/(Z|[+-]\d\d:\d\d)$/.test(t)?t:t+'+03:00',timeZone:'Asia/Riyadh'};}
+function evBody(i){var b={};if(i.summary!=null)b.summary=i.summary;if(i.description!=null)b.description=i.description;if(i.startTime)b.start=at(i.startTime);if(i.endTime)b.end=at(i.endTime);if(i.attendees)b.attendees=i.attendees;return b;}
+function su(i){return '?sendUpdates='+(i.notificationLevel==='NONE'?'none':'all');}
+function cal(i){return CAL+encodeURIComponent(i.calendarId||'primary')+'/events';}
+var T={
+ 'Google Sheets/get_values':function(i){return js(SHT+i.spreadsheetId+'/values/'+encodeURIComponent(i.range));},
+ 'Google Sheets/update_values':function(i){return send(SHT+i.spreadsheetId+'/values/'+encodeURIComponent(i.range)+'?valueInputOption=USER_ENTERED','PUT',{range:i.range,majorDimension:'ROWS',values:i.values});},
+ 'Google Calendar/list_events':function(i){var p={timeMin:at(i.startTime).dateTime,timeMax:at(i.endTime).dateTime,maxResults:String(i.pageSize||50),singleEvents:'true',orderBy:'startTime'};return js(cal(i)+'?'+new URLSearchParams(p)).then(function(r){return {events:r.items||[]};});},
+ 'Google Calendar/create_event':function(i){return send(cal(i)+su(i),'POST',evBody(i));},
+ 'Google Calendar/update_event':function(i){return send(cal(i)+'/'+encodeURIComponent(i.eventId)+su(i),'PATCH',evBody(i));},
+ 'Google Drive/search_files':function(i){var q=String(i.query).replace(/\btitle (contains|=)/g,'name $1').replace(/\bparentId = ('[^']*')/g,'$1 in parents');if(!/\btrashed\b/.test(q))q='('+q+') and trashed = false';
+  return js(DRV+'?'+new URLSearchParams({q:q,pageSize:String(i.pageSize||20),fields:'files(id,name,webViewLink,modifiedTime,mimeType)'})).then(function(r){return {files:(r.files||[]).map(function(f){return {id:f.id,title:f.name,viewUrl:f.webViewLink,modifiedTime:f.modifiedTime,mimeType:f.mimeType};})};});},
+ 'Google Drive/create_file':function(i){var b='b'+Date.now()+Math.random().toString(36).slice(2),m={name:i.title};if(i.parentId)m.parents=[i.parentId];
+  return js(UPL+'?uploadType=multipart&fields=id,name,webViewLink',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+b},body:'--'+b+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify(m)+'\r\n--'+b+'\r\nContent-Type: '+(i.contentMimeType||'application/octet-stream')+'\r\nContent-Transfer-Encoding: base64\r\n\r\n'+i.base64Content+'\r\n--'+b+'--'}).then(function(f){return {id:f.id,title:f.name,viewUrl:f.webViewLink};});},
+ 'Gmail/send_message':function(i){var b='m'+Date.now(),L=function(x){return [].concat(x||[]).filter(Boolean).join(', ').replace(/[\r\n]+/g,' ');};
+  var part=function(t,c){return '--'+b+'\r\nContent-Type: '+t+'; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n'+lines(b64(utf(c)))+'\r\n';};
+  var raw='To: '+L(i.to)+'\r\n'+(L(i.cc)?'Cc: '+L(i.cc)+'\r\n':'')+'Subject: '+hdr(i.subject||'')+'\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary='+b+'\r\n\r\n'+part('text/plain',i.body||'')+(i.htmlBody?part('text/html',i.htmlBody):'')+'--'+b+'--';
+  return send(GML,'POST',{raw:b64(utf(raw)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')});}
+};
+function call(s,t,i){var f=T[s+'/'+t];return f?f(i||{}):Promise.reject(fail('not_in_manifest'));}
+var W=[];
+var mcp={
+ callTool:function(s,t,i){return call(s,t,i).then(function(p){return {payload:p};});},
+ watchTool:function(s,t,i,cb,o){var w={s:s,t:t,on:1,run:function(){if(!w.on)return Promise.resolve();return call(s,t,i).then(function(p){if(w.on)cb({type:'data',result:{payload:p,cache:{storedAt:Date.now()}}});},function(e){if(w.on)cb({type:'error',error:{code:e.code||'upstream_error'}});});}};
+  W.push(w);w.run();var ms=o&&o.refetchInterval;if(ms)w.h=setInterval(function(){if(!document.hidden&&tok)w.run();},ms);return function(){w.on=0;clearInterval(w.h);};},
+ invalidate:function(s,t){return Promise.all(W.filter(function(w){return (!s||w.s===s)&&(!t||w.t===t);}).map(function(w){return w.run();}));}
+};
+var downloads={save:function(o){var b=o.data instanceof Blob?o.data:new Blob([o.data]),f;try{f=new File([b],o.filename,{type:b.type||'application/pdf'});}catch(e){}
+ if(f&&navigator.standalone&&navigator.canShare&&navigator.canShare({files:[f]}))return navigator.share({files:[f]}).catch(function(e){throw fail(e&&e.name==='AbortError'?'declined':'upstream_error');});
+ var u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download=o.filename;document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(u);},60000);return Promise.resolve();}};
+
+function boot(){
+ window.claude={use:function(k){return k==='mcp'?Promise.resolve(mcp):k==='downloads'?Promise.resolve(downloads):Promise.reject(fail('capability_disabled'));}};
+ window.fetch=function(u,o){var m=typeof u==='string'&&u.match(/^(?:\.\/)?data\/([\w.\/-]+)$/);if(!m)return F(u,o);return driveFile(PRE+m[1].split('/').pop()).catch(function(e){if(e.code==='missing')return new Response('',{status:404});throw e;});};
+ return driveFile(MAIN).then(function(r){return r.text();}).then(function(h){document.open();document.write(h);document.close();});}
+
+var msg=document.getElementById('msg'),go=document.getElementById('go');
+function show(t,b){msg.textContent=t;go.hidden=!b;go.onclick=login;}
+var er=takeReply();
+if(!CLIENT_ID){show('النقل قيد التجهيز. افتح بصيرة من مكانها الحالي.',false);return;}
+if(er){show(er,true);return;}
+tok=readTok();
+if(!tok){show('ادخل بحسابك لتُقرأ بياناتك من Drive مباشرة.',true);return;}
+boot().catch(function(e){show(e.code==='missing'?'لم أجد ملف بصيرة في Drive هذا الحساب.':e.code==='needs_reauth'?'انتهت الجلسة. ادخل مرة أخرى.':'تعذّر الاتصال بـGoogle. حاول بعد قليل.',true);});
+})();
