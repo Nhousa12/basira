@@ -3,7 +3,7 @@
    والاتصال مباشر بين المتصفح وGoogle دون خادم وسيط. */
 (function(){
 'use strict';
-var CLIENT_ID=''; /* معرّف OAuth من نوع Web application. ليس سرًا. */
+var CLIENT_ID='269785427820-j3qme3vt83orqsl9713djustimu4d5um.apps.googleusercontent.com'; /* معرّف OAuth من نوع Web application. ليس سرًا. */
 var PRE='basira13-',MAIN=PRE+'index.html';
 var SCOPE='https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/gmail.send';
 var DRV='https://www.googleapis.com/drive/v3/files',UPL='https://www.googleapis.com/upload/drive/v3/files',SHT='https://sheets.googleapis.com/v4/spreadsheets/',CAL='https://www.googleapis.com/calendar/v3/calendars/',GML='https://gmail.googleapis.com/gmail/v1/users/me/messages/send';
