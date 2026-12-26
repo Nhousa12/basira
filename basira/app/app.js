@@ -106,12 +106,13 @@ function guard(){document.addEventListener('visibilitychange',function(){if(docu
 
 function boot(){
  window.claude={use:function(k){return k==='mcp'?Promise.resolve(mcp):k==='downloads'?Promise.resolve(downloads):Promise.reject(fail('capability_disabled'));}};
- window.fetch=function(u,o){var m=typeof u==='string'&&u.match(/^(?:\.\/)?data\/([\w.\/-]+)$/);if(!m)return F(u,o);return driveFile(PRE+m[1].split('/').pop()).catch(function(e){if(e.code==='missing')return new Response('',{status:404});throw e;});};
+ window.fetch=function(u,o){var m=typeof u==='string'&&u.match(/^(?:\.\/)?data\/([\w.\/-]+)$/);if(!m)return F(u,o);var g=m[1].match(/^id\/([\w-]{20,})$/);if(g)return api(DRV+'/'+g[1]+'?alt=media');return driveFile(PRE+m[1].split('/').pop()).catch(function(e){if(e.code==='missing')return new Response('',{status:404});throw e;});};
  return loadPin().then(lock).then(function(){return driveFile(PRE+(app||'index')+'.html');}).then(function(r){return r.text();}).then(function(h){return document.readyState==='complete'?h:new Promise(function(ok){addEventListener('load',function(){setTimeout(function(){ok(h);},0);});});}).then(function(h){document.open();document.write(h);document.close();guard();js('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)').then(function(o){acct(o.user&&o.user.emailAddress);}).catch(function(){});});}
 
 var msg=document.getElementById('msg'),go=document.getElementById('go'),alt=document.createElement('button');alt.textContent='الدخول بحساب آخر';alt.hidden=true;alt.style.cssText='background:none;border:0;color:inherit;font:inherit;text-decoration:underline;min-height:44px';alt.onclick=function(){login(true);};go.insertAdjacentElement('afterend',alt);
 function show(t,b){msg.textContent=t;go.hidden=!b;go.onclick=login;alt.hidden=!b||!acct();}
 app=new URLSearchParams(location.search).get('app')==='jadwa'?'jadwa':'';if(app)document.querySelector('h1').textContent=document.title='جدوى أرض';
+if(location.hash==='#week')ss.set('b_go','week'); /* رابط دائم للتقرير الأسبوعي */
 var er=takeReply();
 if(!CLIENT_ID){show('النقل قيد التجهيز. افتح بصيرة من مكانها الحالي.',false);return;}
 if(er){show(er,true);return;}

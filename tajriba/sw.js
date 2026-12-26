@@ -1,5 +1,5 @@
 /* يعمل دون اتصال: الشبكة أولًا، ثم النسخة المحفوظة. */
-var C='tajriba-e49f5772';
+var C='tajriba-5b6f0ee7';
 self.addEventListener('install',function(e){e.waitUntil(caches.open(C).then(function(c){return c.addAll(['./','../basira/icon-261127-192.png']);}).then(function(){return self.skipWaiting();}));});
 self.addEventListener('activate',function(e){e.waitUntil(caches.keys().then(function(k){return Promise.all(k.filter(function(x){return x.indexOf('tajriba-')===0&&x!==C;}).map(function(x){return caches.delete(x);}));}).then(function(){return self.clients.claim();}));});
 self.addEventListener('fetch',function(e){if(e.request.method!=='GET'||new URL(e.request.url).origin!==location.origin)return;
