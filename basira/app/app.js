@@ -10,8 +10,10 @@ var DRV='https://www.googleapis.com/drive/v3/files',UPL='https://www.googleapis.
 var F=window.fetch.bind(window),here=location.origin+location.pathname,tok=null,app='';
 var ss={get:function(k){try{return sessionStorage.getItem(k);}catch(e){return null;}},set:function(k,v){try{sessionStorage.setItem(k,v);}catch(e){}},del:function(k){try{sessionStorage.removeItem(k);}catch(e){}}};
 
-function login(){var a=new Uint8Array(16);crypto.getRandomValues(a);var st=Array.prototype.map.call(a,function(x){return ('0'+x.toString(16)).slice(-2);}).join('');ss.set('b_st',st);ss.set('b_app',app);
- location.assign('https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({client_id:CLIENT_ID,redirect_uri:here,response_type:'token',scope:SCOPE,state:st,include_granted_scopes:'false'}));}
+/* الحساب الذي نجح دخوله يُحفظ في هذا الجهاز فقط، فلا يُسأل عنه كل مرة. قبل ذلك تظهر قائمة الحسابات */
+function acct(v){try{if(v)localStorage.setItem('b_ac',v);return localStorage.getItem('b_ac')||'';}catch(e){return '';}}
+function login(e){var other=e===true,h=other?'':acct();var a=new Uint8Array(16);crypto.getRandomValues(a);var st=Array.prototype.map.call(a,function(x){return ('0'+x.toString(16)).slice(-2);}).join('');ss.set('b_st',st);ss.set('b_app',app);
+ location.assign('https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({client_id:CLIENT_ID,redirect_uri:here,response_type:'token',scope:SCOPE,state:st,include_granted_scopes:'false',...(h?{login_hint:h}:{prompt:'select_account'})}));}
 /* يقرأ رد Google من الرابط ثم يمسحه فورًا. يرجع نص خطأ أو فراغًا. */
 function takeReply(){if(!/[#&](access_token|error)=/.test(location.hash))return '';
  var q=new URLSearchParams(location.hash.slice(1)),want=ss.get('b_st');app=ss.get('b_app')==='jadwa'?'jadwa':'';history.replaceState(null,'',here+(app?'?app='+app:''));ss.del('b_st');
@@ -105,15 +107,15 @@ function guard(){document.addEventListener('visibilitychange',function(){if(docu
 function boot(){
  window.claude={use:function(k){return k==='mcp'?Promise.resolve(mcp):k==='downloads'?Promise.resolve(downloads):Promise.reject(fail('capability_disabled'));}};
  window.fetch=function(u,o){var m=typeof u==='string'&&u.match(/^(?:\.\/)?data\/([\w.\/-]+)$/);if(!m)return F(u,o);return driveFile(PRE+m[1].split('/').pop()).catch(function(e){if(e.code==='missing')return new Response('',{status:404});throw e;});};
- return loadPin().then(lock).then(function(){return driveFile(PRE+(app||'index')+'.html');}).then(function(r){return r.text();}).then(function(h){return document.readyState==='complete'?h:new Promise(function(ok){addEventListener('load',function(){setTimeout(function(){ok(h);},0);});});}).then(function(h){document.open();document.write(h);document.close();guard();});}
+ return loadPin().then(lock).then(function(){return driveFile(PRE+(app||'index')+'.html');}).then(function(r){return r.text();}).then(function(h){return document.readyState==='complete'?h:new Promise(function(ok){addEventListener('load',function(){setTimeout(function(){ok(h);},0);});});}).then(function(h){document.open();document.write(h);document.close();guard();js('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)').then(function(o){acct(o.user&&o.user.emailAddress);}).catch(function(){});});}
 
-var msg=document.getElementById('msg'),go=document.getElementById('go');
-function show(t,b){msg.textContent=t;go.hidden=!b;go.onclick=login;}
+var msg=document.getElementById('msg'),go=document.getElementById('go'),alt=document.createElement('button');alt.textContent='الدخول بحساب آخر';alt.hidden=true;alt.style.cssText='background:none;border:0;color:inherit;font:inherit;text-decoration:underline;min-height:44px';alt.onclick=function(){login(true);};go.insertAdjacentElement('afterend',alt);
+function show(t,b){msg.textContent=t;go.hidden=!b;go.onclick=login;alt.hidden=!b||!acct();}
 app=new URLSearchParams(location.search).get('app')==='jadwa'?'jadwa':'';if(app)document.querySelector('h1').textContent=document.title='جدوى أرض';
 var er=takeReply();
 if(!CLIENT_ID){show('النقل قيد التجهيز. افتح بصيرة من مكانها الحالي.',false);return;}
 if(er){show(er,true);return;}
 tok=readTok();
-if(!tok){show('ادخل بحسابك لتُقرأ بياناتك من Drive مباشرة.',true);return;}
+if(!tok){show(acct()?'ادخل بحسابك لتُقرأ بياناتك من Drive مباشرة.':'اختر الحساب الذي أنشأت به بصيرة وفيه ملفاتها. أي حساب آخر سيرفضه Google.',true);return;}
 boot().catch(function(e){show(e.code==='missing'?'لم أجد ملف التطبيق في Drive هذا الحساب.':e.code==='needs_reauth'?'انتهت الجلسة. ادخل مرة أخرى.':'تعذّر الاتصال بـGoogle. حاول بعد قليل.',true);});
 })();
